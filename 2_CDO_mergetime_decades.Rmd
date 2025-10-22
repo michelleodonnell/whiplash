@@ -1,0 +1,86 @@
+---
+title: "CDO mergetime - CESM2 decade files in particular"
+output: html_notebook
+---
+
+```{r}
+library(tidyverse)
+library(devtools)
+
+#devtools::install_github("markpayneatwork/ClimateOperators")
+library(ClimateOperators)
+```
+
+```{r}
+# Specify directory where the netcdfs are saved that you want to crop
+# keep the trailing "/"
+
+in_path <- ""
+
+```
+
+```{r}
+# get files list. do this before creating the new folder so that it isn't part of the files list (or maybe there's a good way to exclude it)
+files_list <- list.files(in_path, full.names = FALSE, recursive = FALSE)
+files_list
+```
+
+```{r}
+# create the directory to save the new files to
+new_dir <- paste(in_path,"/merge_decades_out/", sep='')
+
+if(dir.exists(new_dir)){
+  cat("Folder already exists")
+} else {
+  dir.create(new_dir)
+}
+```
+
+
+```{r}
+### remove both the date range and .nc from the file name, and return only the unique file names from the list of files
+
+unique_names <- unique(gsub("\\.\\d{6}-\\d{6}\\_CONUS.nc$", ".*.nc", files_list[1]))
+print(unique_names)
+
+```
+
+```{r}
+## Include function to continue working even if there is a file that causes an error
+# Using the files_list from above, find unique file names, then use the CDO mergetime function to merge those (they should be decades from individual ensemble members).
+
+# This should result in each ensemble member for each variable having a continuous time series
+
+# Beware that without the added function to alert to an error, it will concatenate files in order, but not alert you to missing dates, so if a file is missing the resulting time series will have a data gap (this is from CDO) 
+
+unique_names <- unique(gsub("\\.\\d{6}-\\d{6}_CONUS.nc$", "", files_list)) # this removes the date range and .nc from the file names so that the full original file name/identifiers can be used for the in/out files
+
+# Define function to process each unique name
+process_name <- function(unique_name) {
+  tryCatch(
+    {
+      in_fname <- unique_name # this should use only the unique name, without a trailing .nc
+      in_dirandfname <- paste(in_path, "/", in_fname, ".*_CONUS.nc", sep = "") # this may need to be updated, if I've changed the name of the output files in the cropping function or other previously used functions to create the input files being used here
+      out_fname <- paste(unique_name, "_mergetime.nc", sep = "")
+      out_dirandfname <- paste(new_dir, out_fname, sep = "")
+
+      print(in_fname) # to show which one it is working on
+
+      cdo(ssl("-mergetime", in_dirandfname, out_dirandfname))
+    },
+    error = function(e) {
+      print(paste("Error processing", unique_name, ":", e$message))
+    }
+  )
+}
+
+# Apply the function to each unique name using lapply
+results <- lapply(unique_names, process_name)
+```
+
+```{r}
+# for files that have errors above, try, in terminal:
+# ncrcat infile_*.nc outfile.nc
+
+```
+

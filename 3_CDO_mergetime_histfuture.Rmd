@@ -1,0 +1,106 @@
+---
+title: "CDO mergetime -- edited from decades file to concatenate historical and future files"
+output: html_notebook
+---
+
+```{r}
+library(tidyverse)
+library(devtools)
+
+#devtools::install_github("markpayneatwork/ClimateOperators")
+library(ClimateOperators)
+```
+
+```{r}
+# Specify directory where the netcdfs are saved that you want to crop
+# keep the trailing "/"
+
+in_path <- "" # leave off merge_decades_out, added below
+
+```
+
+```{r}
+# get files list. do this before creating the new folder so that it isn't part of the files list (or maybe there's a good way to exclude it)
+files_list <- list.files(in_path, full.names = FALSE, recursive = FALSE)
+files_list
+```
+
+```{r}
+### the next step after concatenating the individual decade files is to merge historical and future netcdfs. This more or less follows the same steps as the CDO_mergetime_decades script, using the mergetime function again after collecting unique names
+
+full_time_merge_in_path <- paste(in_path,"/merge_decades_out", sep='')
+full_time_merge_files_list <- list.files(full_time_merge_in_path, full.names = FALSE, recursive = FALSE)
+#full_time_merge_files_list
+
+```
+
+```{r}
+# initial check of list of unique names for concatenating historical and future netcdfs, before running function
+full_time_unique_names <- unique(gsub("\\.BSSP370|\\.BHIST", ".*", gsub("\\mergetime.nc$", "", full_time_merge_files_list))) #replace the BSSP370 or BHIST part of the file names with wildcards
+full_time_unique_names
+```
+
+```{r}
+# create the directory to save the new files to
+new_dir <- paste(full_time_merge_in_path,"/merged_18502100/", sep='')
+
+if(dir.exists(new_dir)){
+  cat("Folder already exists")
+} else {
+  dir.create(new_dir)
+}
+```
+
+```{r}
+# Using the unique file names, merge the historical and future netcdfs to get continous time series netcdfs
+
+# This should result in each ensemble member for each variable having a continuous time series
+
+# Beware that it will concatenate files in order, but not alert you to missing dates, so if a file is missing the resulting time series will have a data gap (this is from CDO)
+
+full_time_unique_names <- unique(gsub("\\.BSSP370|\\.BHIST", ".*", gsub("\\mergetime.nc$", "", full_time_merge_files_list))) #replace the BSSP370 or BHIST part of the file names with wildcards
+
+# Initialize an empty vector to store names with errors
+names_with_errors <- character()
+
+# Define function to process each unique name
+process_name <- function(unique_name) {
+  tryCatch(
+    {
+      in_fname <- unique_name # this should use only the unique name, no path here
+      in_dirandfname <- paste(full_time_merge_in_path, "/", in_fname, "mergetime.nc", sep = "") # this may need to be updated, if I've changed the name of the output files in the cropping function or other previously used functions to create the input files being used here. Make sure it is a full dir and file name including .nc. In this current/original verions I removed the mergetime.nc to rename below, so am adding it here.
+      out_fname <- paste(gsub("\\*", "", unique_name), "_18502100.nc", sep = "")
+      #out_fname <- paste(unique_name, "_18502100.nc", sep = "")
+      out_dirandfname <- paste(new_dir, out_fname, sep = "")
+
+      print(in_fname) # to show which one it is working on
+
+      cdo(ssl("-mergetime", in_dirandfname, out_dirandfname))
+    },
+    error = function(e) {
+      print(paste("Error processing", unique_name, ":", e$message))
+      names_with_errors <- c(names_with_errors, unique_name) # Add the current unique_name to the names_with_errors vector
+    }
+  )
+}
+
+# Apply the function to each unique name using lapply
+results <- lapply(full_time_unique_names, process_name)
+
+# Write the names_with_errors vector to a text file
+if (length(names_with_errors) > 0) {
+  error_file <- file.path(new_dir, "errors.txt")
+  writeLines(names_with_errors, error_file)
+  cat("List of unique_names with errors written to", error_file, "\n")
+} else {
+  cat("No errors encountered during processing.\n")
+}
+```
+
+```{r}
+# When you're sure you're done and have your final files
+# Move final files to SD drive
+# delete all intermediate files
+
+```
+

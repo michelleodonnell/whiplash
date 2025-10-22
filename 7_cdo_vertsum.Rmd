@@ -1,0 +1,84 @@
+---
+title: "CDO vertical sum: for netcdfs with multiple levels"
+output: html_notebook
+---
+
+```{r}
+library(tidyverse)
+library(devtools)
+
+#devtools::install_github("markpayneatwork/ClimateOperators")
+library(ClimateOperators)
+```
+
+```{r}
+# Specify directory where the netcdfs are saved that you want to crop
+# keep the trailing "/"
+
+in_path <- "" 
+
+```
+
+```{r}
+# get files list. do this before creating the new folder so that it isn't part of the files list (or maybe there's a good way to exclude it)
+files_list <- list.files(in_path, full.names = TRUE, recursive = FALSE)
+files_list
+```
+
+```{r}
+# create the directory to save the new files to
+new_dir <- paste(in_path,"/vertically_summed/", sep='')
+
+if(dir.exists(new_dir)){
+  cat("Folder already exists")
+} else {
+  dir.create(new_dir)
+}
+```
+
+
+```{r}
+# File names should be the same as the 1850-2100 files (but saved in a new directory), so not checking for unique file names or changing them like in previous functions
+
+# This should result in each netcdf file going from having 20 levels (levsoi) to 1, where the 1 level is the sum of all 20 (by grid cell)
+
+# Leaving in the function to check for errors, continue if there is an error but print the error if there is one
+
+# Initialize an empty vector to store names with errors
+names_with_errors <- character()
+
+# Define function to process each unique name
+#process_name <- function(unique_name) {
+process_file <- function(in_file) {
+  tryCatch(
+    {
+      # Extract the file name from the full path
+      file_name <- basename(in_file)
+      
+      # Define the output file name and path
+      out_file <- file.path(new_dir, file_name)
+      
+      print(paste("Processing:", in_file))
+
+      cdo(ssl("-vertsum", in_file, out_file))
+    },
+    error = function(e) {
+      print(paste("Error processing", in_file, ":", e$message))
+      names_with_errors <<- c(names_with_errors, in_file) # Use <<- to modify the global vector
+    }
+  )
+}
+
+# Apply the function to each unique name using lapply
+results <- lapply(files_list, function(file) process_file(file)) #lapply(files_list, process_name)
+
+# Write the names_with_errors vector to a text file
+if (length(names_with_errors) > 0) {
+  error_file <- file.path(new_dir, "errors.txt")
+  writeLines(names_with_errors, error_file)
+  cat("List of files with errors written to", error_file, "\n")
+} else {
+  cat("No errors encountered during processing.\n")
+}
+```
+```

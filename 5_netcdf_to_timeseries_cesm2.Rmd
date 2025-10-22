@@ -1,0 +1,134 @@
+---
+title: "netCDF to timeseries function for Mississippi Gages -- for CESM2 data"
+output: html_notebook
+---
+
+-Building on net_cdf_to_timeseries notebook. That notebook also includes working with ncdf4 + associated packages
+-Using only the tidync options for working with the ensemble means here
+-first with the 1850-2005 ensemble mean (created earlier with cdo tools)
+-then with the 850-1850 ensemble mean file (created with cdo tool to crop the extent, then averaged in python using average_cropped_netcdfs)
+
+-tidync info here: https://ropensci.org/blog/2019/11/05/tidync/
+
+
+```{r}
+library(tidync)
+library(tidyverse)
+library(zoo) # library for rolling averages
+library(lubridate)
+```
+
+```{r}
+## Update these variables
+    
+    dir_variable <- "DISCHARGE"
+    model_variable <- "RIVER_DISCHARGE_OVER_LAND_LIQ"
+    timerange <- "18502100"
+    timestep <- "MONTHLY"
+    inspatial <- "CONUS"
+    outspatial <- "GAGES"
+    inmodel <- "CESM2"
+    
+    nc_read_path <- paste("/.../",inmodel,"/",dir_variable,"/",timestep,"/",inspatial,"/", sep = '')
+    # nc_file_names <- list.files(path = nc_read_path)
+    nc_file_names <- "b.e21.cmip6.f09_g17.LE2-ensmean.clm2.h0.DISCHARGE__18502100.nc" ## this time just use the ensmean file
+    ncfname1 <- paste(nc_read_path,nc_file_names, sep='')
+    print(ncfname1)
+    
+    nc_write_path <- paste("/.../",inmodel,"/",dir_variable,"/",timestep,"/",outspatial,"/", sep = '')
+    print(nc_write_path)
+
+```
+
+```{r}
+# Lat/long ranges can also be updated, but are currently set to the confluence grid points
+# Specify grid cells for confluence points
+    # Lower mississippi
+    lonrange_lowerMS <- c(-91.25, -91.25)
+    latrange_lowerMS <- c(30.25, 30.25)
+    
+    #Ohio/MS
+    lonrange_OH <- c(-88.75, -88.75)
+    latrange_OH <- c(37.25, 37.25)
+    
+    #Missouri/MS
+    lonrange_Missouri <- c(-91.25, -91.25)
+    latrange_Missouri <- c(38.75, 38.75)
+    
+    #Upper MS/lower MS
+    lonrange_upperMS <- c(-89.75, -89.75)
+    latrange_upperMS <- c(37.75, 37.75)
+    
+    #Arkansas/MS
+    lonrange_Arkansas <- c(-91.75, -91.75)
+    latrange_Arkansas <- c(34.25, 34.25)
+```
+
+
+```{r}
+for (i in 1:length(ncfname1)){
+  
+  #print(i)
+  nc_write_filename <- sub(".*\\/(.*)\\.nc$", "\\1", ncfname1[i]) # this removes the directory path and the trailing .nc, so that the file name can be used below for writing
+  print(nc_write_filename)
+  
+  ###
+  # Get the data from each data set for the grid cells specified above from the 1850-2100 data
+    #
+    tdata_lowerMississippi_1 <- tidync(ncfname1[i]) %>%
+      hyper_filter(lon = between(lon, lonrange_lowerMS[1], lonrange_lowerMS[2]),
+                           lat = lat >= latrange_lowerMS[1] & lat <= latrange_lowerMS[2]) %>%
+      hyper_tibble()
+    #print(tdata_lowerMississippi_1)
+    #
+    tdata_Ohio_1 <- tidync(ncfname1[i]) %>%
+      hyper_filter(lon = between(lon, lonrange_OH[1], lonrange_OH[2]),
+                           lat = lat >= latrange_OH[1] & lat <= latrange_OH[2]) %>%
+      hyper_tibble()
+    #print(tdata_Ohio_1)
+    #
+    tdata_Missouri_1 <- tidync(ncfname1[i]) %>%
+      hyper_filter(lon = between(lon, lonrange_Missouri[1], lonrange_Missouri[2]),
+                           lat = lat >= latrange_Missouri[1] & lat <= latrange_Missouri[2]) %>%
+      hyper_tibble()
+    #print(tdata_Missouri_1)
+    #
+    tdata_UpperMississippi_1 <- tidync(ncfname1[i]) %>%
+      hyper_filter(lon = between(lon, lonrange_upperMS[1], lonrange_upperMS[2]),
+                           lat = lat >= latrange_upperMS[1] & lat <= latrange_upperMS[2]) %>%
+      hyper_tibble()
+    #print(tdata_UpperMississippi_1)
+    #
+    tdata_Arkansas_1 <- tidync(ncfname1[i]) %>%
+      hyper_filter(lon = between(lon, lonrange_Arkansas[1], lonrange_Arkansas[2]),
+                           lat = lat >= latrange_Arkansas[1] & lat <= latrange_Arkansas[2]) %>%
+      hyper_tibble()
+    #print(tdata_Arkansas_1)
+
+
+    ## Add dates, instead of time steps
+    tdata_lowerMississippi_1$date <- seq(ymd("1850-01-01"), ymd("2100-12-1"), by = "month")
+    tdata_Ohio_1$date <- seq(ymd("1850-01-01"), ymd("2100-12-1"), by = "month")
+    tdata_Missouri_1$date <- seq(ymd("1850-01-01"), ymd("2100-12-1"), by = "month")
+    tdata_UpperMississippi_1$date <- seq(ymd("1850-01-01"), ymd("2100-12-1"), by = "month")
+    tdata_Arkansas_1$date <- seq(ymd("1850-01-01"), ymd("2100-12-1"), by = "month")
+    
+    #print(tdata_lowerMississippi_1)
+    #print(tdata_Ohio_1)
+    #print(tdata_Missouri_1)
+    #print(tdata_UpperMississippi_1)
+    #print(tdata_Arkansas_1)
+
+    ###
+    # export each of the time series
+    write_delim(tdata_lowerMississippi_1, paste(nc_write_path,"LowerMississippi","_","ensmean","_",nc_write_filename,".txt", sep = ''))
+    write_delim(tdata_UpperMississippi_1, paste(nc_write_path,"UpperMississippi","_","ensmean","_",nc_write_filename,".txt", sep = ''))
+    write_delim(tdata_Arkansas_1, paste(nc_write_path,"Arkansas","_","ensmean","_",nc_write_filename,".txt", sep = ''))
+    write_delim(tdata_Missouri_1, paste(nc_write_path,"Missouri","_","ensmean","_",nc_write_filename,".txt", sep = ''))
+    write_delim(tdata_Ohio_1, paste(nc_write_path,"Ohio","_","ensmean","_",nc_write_filename,".txt", sep = ''))
+
+    print(paste("done writing, next"))
+}
+```
+
+

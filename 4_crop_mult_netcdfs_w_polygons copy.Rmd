@@ -1,0 +1,115 @@
+---
+title: "Crop multiple netCDFs with polygons (shapefiles)"
+output: html_notebook
+---
+
+```{r}
+# Libraries
+library(tidyverse)
+library(raster) # for cropping netcdfs
+library(sf)
+library(PCICt)
+library(exactextractr) #for spatial average (exact_extract vs exactextractr?)
+library(lubridate)
+```
+
+```{r}
+# set shpfile paths
+# List of shapefiles
+shpfile_paths <- c("/.../MississippiSubBasins.shp",
+                   "/.../MississippiOutline.shp",
+                   "/.../grouped_east_west.shp")
+
+```
+
+```{r}
+# Load the netCDF file
+netcdf_file_path <- ""
+netcdf_files <- list.files(netcdf_file_path,full.names = TRUE)
+
+```
+
+```{r}
+netcdf_files
+```
+
+```{r}
+# Function to extract the identifier from the netCDF file name 
+# this needs to be updated for files that were downloaded from AWS, bc the ens means numbers are formatted differently
+extract_identifier <- function(file_name) {
+ pattern <- "([0-9]+\\.[0-9]+)"
+ identifier <- str_extract(file_name, pattern)
+ return(identifier)
+}
+```
+
+```{r}
+print(extract_identifier(netcdf_files))
+```
+
+```{r}
+# Output directory and file name settings
+writedir <- ""
+writestemproalscale <- "monthly"
+writenameidentifier <- "CESM2_H2OSOI"
+```
+
+
+```{r}
+# Crop to basin and average values over basin
+
+######
+#don't change below this except for varname in netcdf
+####
+
+for (netcdf_file_path in netcdf_files) {
+  netcdf_name <- basename(netcdf_file_path)
+  netcdf <- brick(netcdf_file_path, varname = "H2OSOI")
+
+  # Loop through the shapefiles
+  for (shpfile_path in shpfile_paths) {
+    shpfile <- st_read(shpfile_path)
+    shpfile_name <- basename(shpfile_path)
+    
+    # use raster::rotate() to shift x coordinate from 0-360 to -180 to 180
+    netcdf_rotated <- rotate(netcdf)
+    
+    # get the shapefile id values to loop through the basins later
+    subbasin_id_list <- shpfile$objectid # original object id (so not sequential)
+    
+    for (i in 1:length(subbasin_id_list)){
+      subbasin_id = subbasin_id_list[i]
+      shpfile_subset <- shpfile[shpfile$objectid == subbasin_id,]
+      print(paste(shpfile_subset$objectid,",", shpfile_subset$name))
+      
+      # mask the netcdf with the single basin. need both lines to have it crop to extent of polygon, rather than box.
+      masked_single_basin <- crop(netcdf_rotated, extent(shpfile_subset), snap = "near") # these are gridded
+      masked2_single_basin <- mask(masked_single_basin, shpfile_subset) # these are gridded
+      
+      # average the values over the basin
+      basin_averaged = exact_extract(masked2_single_basin,shpfile_subset, 'mean')
+      
+      #rotate the df from wide to long. Using NA with the separate function excludes the values other than those listed
+      subbasin_cropped_avg <- basin_averaged %>% 
+        gather() %>% 
+        separate(key, into = c(NA,"year","month","day")) %>%
+        separate(year,into= c(NA,"year"),sep=c("X")) %>%
+        mutate(DATE = make_date(year,month,day))
+      
+      ## write to file
+      #write_delim(subbasin_cropped_avg, paste(writedir,writestemproalscale,"_",make.names(shpfile_subset$name),"_",writenameidentifier,".txt", sep = ''))
+      # Write to file
+      output_file_name <- paste0(
+        writedir, writestemproalscale, "_",
+        extract_identifier(netcdf_name),"_",
+        make.names(shpfile_subset$name), "_",
+        writenameidentifier,
+         ".txt"
+      )
+      write_delim(subbasin_cropped_avg, output_file_name, delim = " ")
+      
+    }
+  }  
+}  
+```
+

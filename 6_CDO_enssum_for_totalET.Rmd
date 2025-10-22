@@ -1,0 +1,120 @@
+---
+title: "Calculate total ET"
+output: html_notebook
+---
+
+```{r}
+library(tidyverse)
+library(devtools)
+
+#devtools::install_github("markpayneatwork/ClimateOperators")
+library(ClimateOperators)
+```
+
+```{r}
+# Define the directories containing your files
+input_dir_qsoil <- "/.../QSOIL/MONTHLY/merged_18502100"
+input_dir_qvege <- "/.../QVEGE/MONTHLY/merged_18502100"
+input_dir_qvegt <- "/.../QVEGT/MONTHLY/merged_18502100"
+output_dir <- ""
+```
+
+```{r}
+
+# Create the output directory if it doesn't exist
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir)
+} else {
+  cat("Folder already exists")
+}
+```
+
+```{r}
+# See crop_mult_netcdfs_W_polygons for pattern that extracts identifier from AWS names
+extract_identifier <- function(file_name) {
+  pattern <- "([0-9]+\\.[0-9]+)"
+  identifier <- str_extract(file_name, pattern)
+  return(identifier)
+}
+
+```
+
+```{r}
+# Define the range of ensemble member IDs
+file_path <- input_dir_qsoil # as long as the identifiers are the same, just choose one. If they aren't this will need to be updated to align files/ens members
+files <- list.files(file_path,full.names = TRUE)
+
+#Use function to extract the identifier from the netCDF file name 
+ensemble_members <- extract_identifier(files)
+ensemble_members
+##ensemble_members <- #sprintf("%03d", 1:100)  # Adjust this range as needed
+```
+
+```{r}
+# Loop over ensemble members
+for (member in ensemble_members) {
+  file1 <- file.path(input_dir_qsoil, paste0("b.e21.cmip6.f09_g17.LE2-", member, ".clm2.h0.QSOIL__18502100.nc"))
+  file2 <- file.path(input_dir_qvege, paste0("b.e21.cmip6.f09_g17.LE2-", member, ".clm2.h0.QVEGE__18502100.nc"))
+  file3 <- file.path(input_dir_qvegt, paste0("b.e21.cmip6.f09_g17.LE2-", member, ".clm2.h0.QVEGT__18502100.nc"))
+  output_file <- file.path(output_dir, paste0("b.e21.cmip6.f09_g17.LE2-", member, ".clm2.h0.ET__18502100.nc"))
+
+  # print(file1)
+  # print(file2)
+  # print(file3)
+  # print(output_file)
+  
+  # Check if all input files exist
+  if (file.exists(file1) && file.exists(file2) && file.exists(file3)) {
+    # Construct the CDO command
+    cmd <- sprintf("cdo enssum %s %s %s %s", file1, file2, file3, output_file)
+    # print(cmd)
+
+    # Execute the CDO command
+    system(cmd)
+
+    cat("Processed ensemble member", member, "\n")
+  } else {
+    cat("One or more files for ensemble member", member, "are missing, skipping...\n")
+  }
+ }
+```
+
+```{r}
+# update variable name for ET 
+new_output_dir <- ""
+
+# Create the output directory if it doesn't exist
+if (!dir.exists(new_output_dir)) {
+  dir.create(new_output_dir)
+} else {
+  cat("Folder already exists")
+}
+```
+```{r}
+new_output_dir
+```
+
+```{r}
+for (member in ensemble_members) {
+  file1 <- file.path(output_dir, paste0("b.e21.cmip6.f09_g17.LE2-", member, ".clm2.h0.ET__18502100.nc"))
+  outputfile <- paste0(new_output_dir,"/","b.e21.cmip6.f09_g17.LE2-", member, ".clm2.h0.ET__18502100.nc")
+
+  # print(file1)
+  # print(outputfile)
+  
+  # Check if all input files exist
+  if (file.exists(file1)) {
+    # Construct the CDO command
+    cmd <- sprintf("cdo chname,%s,%s %s %s", "QSOIL", "TOT_ET", file1, outputfile)
+    print(cmd)
+
+    # Execute the CDO command
+    system(cmd)
+
+    cat("Processed ensemble member", member, "\n")
+  } else {
+    cat("One or more files for ensemble member", member, "are missing, skipping...\n")
+  }
+}
+```
+
